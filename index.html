@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101827">
+  <title>Meu Painel</title>
+  <style>
+    :root { color-scheme: dark; --bg:#0b1220; --panel:#121d30; --line:#26364e; --text:#edf3ff; --muted:#9aabc3; --accent:#55c2a5; --danger:#ff7777; }
+    * { box-sizing:border-box }
+    body { margin:0; background:linear-gradient(145deg,#0b1220,#101b2d); color:var(--text); font:16px system-ui,-apple-system,Segoe UI,sans-serif; min-height:100vh; }
+    .wrap { width:min(920px,100%); margin:auto; padding:28px 16px 56px; }
+    header { display:flex; justify-content:space-between; align-items:center; gap:16px; margin-bottom:24px; }
+    h1 { font-size:clamp(25px,5vw,34px); margin:0 } h2 { margin:0 0 16px; font-size:20px }
+    p { color:var(--muted); line-height:1.5 }
+    .card { background:rgba(18,29,48,.96); border:1px solid var(--line); border-radius:18px; padding:22px; margin:16px 0; box-shadow:0 12px 36px #0003; }
+    label { display:block; color:var(--muted); font-size:14px; margin:12px 0 6px }
+    input, textarea { width:100%; border:1px solid var(--line); background:#0b1525; color:var(--text); padding:13px 14px; border-radius:10px; font:inherit; }
+    textarea { min-height:100px; resize:vertical }
+    button { border:0; border-radius:10px; padding:12px 16px; background:var(--accent); color:#082019; font-weight:700; font:inherit; cursor:pointer; }
+    button.secondary { background:#26364e; color:var(--text) } button.danger { background:#512b35; color:#ffd9de }
+    button:disabled { opacity:.55; cursor:wait }
+    .actions { display:flex; flex-wrap:wrap; gap:9px; margin-top:14px }
+    .hidden { display:none !important }
+    .muted { color:var(--muted); font-size:14px }
+    .record { border-top:1px solid var(--line); padding:16px 0 }
+    .record:first-child { border-top:0 }
+    .record h3 { margin:0 0 6px; font-size:17px }
+    .record p { margin:0 0 10px; white-space:pre-wrap }
+    #message { padding:12px 14px; border-radius:10px; background:#172a3d; color:#d9e8ff; margin:14px 0; white-space:pre-wrap }
+    #message.error { background:#40252d; color:#ffd9de }
+    .top-actions { display:flex; gap:8px; align-items:center }
+    @media(max-width:560px) { .card{padding:17px} header{align-items:flex-start; flex-direction:column} .top-actions{width:100%} }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header>
+      <div><h1>Meu Painel</h1><p style="margin:6px 0 0">Área administrativa</p></div>
+      <div class="top-actions">
+        <span id="userEmail" class="muted"></span>
+        <button id="logoutBtn" class="secondary hidden">Sair</button>
+      </div>
+    </header>
+
+    <div id="message" class="hidden" role="status"></div>
+
+    <section id="loginCard" class="card">
+      <h2>Entrar como administrador</h2>
+      <p>Use o e-mail e a senha do usuário que você criou no Supabase.</p>
+      <form id="loginForm">
+        <label for="email">E-mail</label>
+        <input id="email" type="email" autocomplete="username" required>
+        <label for="password">Senha</label>
+        <input id="password" type="password" autocomplete="current-password" required>
+        <div class="actions"><button id="loginBtn" type="submit">Entrar</button></div>
+      </form>
+    </section>
+
+    <section id="app" class="hidden">
+      <section class="card">
+        <h2 id="formTitle">Novo registro</h2>
+        <form id="recordForm">
+          <label for="title">Título</label>
+          <input id="title" maxlength="150" required placeholder="Ex.: Primeiro cadastro">
+          <label for="description">Descrição</label>
+          <textarea id="description" placeholder="Digite os detalhes (opcional)"></textarea>
+          <div class="actions">
+            <button id="saveBtn" type="submit">Salvar registro</button>
+            <button id="cancelEditBtn" class="secondary hidden" type="button">Cancelar edição</button>
+          </div>
+        </form>
+      </section>
+      <section class="card">
+        <h2>Registros cadastrados</h2>
+        <p class="muted">Os dados são armazenados no seu banco Supabase.</p>
+        <div id="records"><p class="muted">Carregando...</p></div>
+      </section>
+    </section>
+    <p class="muted">Acesso protegido pelo login e pelas políticas RLS do Supabase.</p>
+  </main>
+
+  <!-- Configure somente a URL do projeto e a chave publicável/anon do Supabase. Nunca use service_role aqui. -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>
+    // ETAPA DE CONFIGURAÇÃO: substitua os dois valores abaixo pelos dados do seu projeto.
+    const SUPABASE_URL = "https://mjjobxilhsfygtlvurpl.supabase.co";
+    const SUPABASE_ANON_KEY = "sb_publishable_-mMiXSahPulIT24z17hyXg_pcEE2DRu";
+
+    const $ = (id) => document.getElementById(id);
+    const clientReady = SUPABASE_URL.startsWith("https://") &&
+      !SUPABASE_URL.includes("COLE_") && !SUPABASE_ANON_KEY.includes("COLE_");
+    const supabase = clientReady
+      ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+      : null;
+
+    let editingId = null;
+
+    function message(text, isError=false) {
+      const box = $("message");
+      box.textContent = text;
+      box.classList.remove("hidden", "error");
+      if (isError) box.classList.add("error");
+    }
+    function clearMessage() { $("message").classList.add("hidden"); }
+    function showLogin() {
+      $("loginCard").classList.remove("hidden");
+      $("app").classList.add("hidden");
+      $("logoutBtn").classList.add("hidden");
+      $("userEmail").textContent = "";
+    }
+    function showApp(user) {
+      $("loginCard").classList.add("hidden");
+      $("app").classList.remove("hidden");
+      $("logoutBtn").classList.remove("hidden");
+      $("userEmail").textContent = user.email || "Administrador";
+      loadRecords();
+    }
+    function escapeHtml(value) {
+      return String(value ?? "").replace(/[&<>"']/g, c => ({
+        "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
+      })[c]);
+    }
+    async function loadRecords() {
+      $("records").innerHTML = '<p class="muted">Carregando...</p>';
+      const { data, error } = await supabase
+        .from("registros").select("id,titulo,descricao,criado_em")
+        .order("criado_em", { ascending:false });
+      if (error) {
+        $("records").innerHTML = "";
+        message("Não foi possível carregar os registros: " + error.message, true);
+        return;
+      }
+      if (!data.length) {
+        $("records").innerHTML = '<p class="muted">Nenhum registro ainda. Use o formulário acima para criar o primeiro.</p>';
+        return;
+      }
+      $("records").innerHTML = data.map(item => `
+        <article class="record">
+          <h3>${escapeHtml(item.titulo)}</h3>
+          <p>${escapeHtml(item.descricao || "Sem descrição")}</p>
+          <div class="actions">
+            <button class="secondary" data-edit="${item.id}">Editar</button>
+            <button class="danger" data-delete="${item.id}">Excluir</button>
+          </div>
+        </article>`).join("");
+      data.forEach(item => {
+        const edit = document.querySelector(`[data-edit="${item.id}"]`);
+        const del = document.querySelector(`[data-delete="${item.id}"]`);
+        edit.addEventListener("click", () => startEdit(item));
+        del.addEventListener("click", () => deleteRecord(item.id));
+      });
+    }
+    function startEdit(item) {
+      editingId = item.id;
+      $("title").value = item.titulo || "";
+      $("description").value = item.descricao || "";
+      $("formTitle").textContent = "Editar registro";
+      $("saveBtn").textContent = "Salvar alterações";
+      $("cancelEditBtn").classList.remove("hidden");
+      window.scrollTo({top:0, behavior:"smooth"});
+    }
+    function resetForm() {
+      editingId = null;
+      $("recordForm").reset();
+      $("formTitle").textContent = "Novo registro";
+      $("saveBtn").textContent = "Salvar registro";
+      $("cancelEditBtn").classList.add("hidden");
+    }
+    $("loginForm").addEventListener("submit", async (event) => {
+      event.preventDefault(); clearMessage();
+      if (!supabase) return message("Falta configurar a URL e a chave publicável do Supabase no arquivo index.html.", true);
+      $("loginBtn").disabled = true;
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: $("email").value.trim(), password: $("password").value
+      });
+      $("loginBtn").disabled = false;
+      if (error) return message("Falha no login: " + error.message, true);
+      showApp(data.user);
+      message("Login realizado.");
+    });
+    $("logoutBtn").addEventListener("click", async () => {
+      await supabase.auth.signOut();
+      showLogin(); message("Você saiu do painel.");
+    });
+    $("recordForm").addEventListener("submit", async (event) => {
+      event.preventDefault(); clearMessage();
+      const payload = { titulo:$("title").value.trim(), descricao:$("description").value.trim() || null };
+      if (!payload.titulo) return message("Informe um título.", true);
+      $("saveBtn").disabled = true;
+      const result = editingId
+        ? await supabase.from("registros").update(payload).eq("id", editingId)
+        : await supabase.from("registros").insert(payload);
+      $("saveBtn").disabled = false;
+      if (result.error) return message("Não foi possível salvar: " + result.error.message, true);
+      resetForm(); message("Registro salvo com sucesso."); loadRecords();
+    });
+    $("cancelEditBtn").addEventListener("click", resetForm);
+    async function deleteRecord(id) {
+      if (!confirm("Tem certeza de que deseja excluir este registro?")) return;
+      const { error } = await supabase.from("registros").delete().eq("id", id);
+      if (error) return message("Não foi possível excluir: " + error.message, true);
+      message("Registro excluído."); loadRecords();
+    }
+
+    if (!clientReady) {
+      message("Antes de usar: configure SUPABASE_URL e SUPABASE_ANON_KEY neste arquivo, conforme o passo a passo.", true);
+    } else {
+      supabase.auth.getSession().then(({data}) => {
+        if (data.session) showApp(data.session.user);
+      });
+      supabase.auth.onAuthStateChange((_event, session) => {
+        if (session) showApp(session.user);
+        else showLogin();
+      });
+    }
+  </script>
+</body>
+</html>
